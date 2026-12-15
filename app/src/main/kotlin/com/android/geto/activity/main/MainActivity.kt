@@ -26,7 +26,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.android.geto.domain.repository.UserDataRepository
+import com.android.geto.platform.service.AutoTriggerService
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import androidx.navigation.compose.rememberNavController
 import com.android.geto.designsystem.theme.GetoTheme
 import com.android.geto.navigation.GetoNavHost
@@ -45,6 +53,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var androidNotificationManagerWrapper: AndroidNotificationManagerWrapper
 
+    @Inject
+    lateinit var userDataRepository: UserDataRepository
+
     private val viewModel: MainActivityViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,6 +64,14 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         super.onCreate(savedInstanceState)
+
+        // Re-checked on every return to the app, e.g. after granting usage access.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                userDataRepository.userData.map { it.pinnedComponentNames }.distinctUntilChanged()
+                    .collect { AutoTriggerService.sync(this@MainActivity, it) }
+            }
+        }
 
         setContent {
             CompositionLocalProvider(

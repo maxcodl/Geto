@@ -21,4 +21,7 @@
     <string name="waiting_for_changes">Waiting for changes…</string>
     <string name="unknown">Unknown</string>
     <string name="stop">Stop</string>
+    <string name="auto_trigger">Automatic settings</string>
+    <string name="auto_trigger_waiting">Waiting for a pinned app to open</string>
+    <string name="auto_trigger_active">Settings applied for %1$s</string>
 </resources>
