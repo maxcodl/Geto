@@ -20,5 +20,6 @@ package com.android.geto.platform.drawable
 import android.graphics.drawable.Drawable
 
 interface AndroidDrawableWrapper {
-    suspend fun toByteArray(drawable: Drawable): ByteArray
+    /** [size] caps width/height in pixels; null keeps the drawable's own size. */
+    suspend fun toByteArray(drawable: Drawable, size: Int? = null): ByteArray
 }

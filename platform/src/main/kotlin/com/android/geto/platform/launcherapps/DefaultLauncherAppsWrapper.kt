@@ -25,6 +25,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process.myUserHandle
 import android.os.UserHandle
+import com.android.geto.common.ApplicationScope
 import com.android.geto.domain.common.dispatcher.Dispatcher
 import com.android.geto.domain.common.dispatcher.GetoDispatchers.Default
 import com.android.geto.domain.model.LauncherAppsActivityInfo
@@ -33,18 +34,28 @@ import com.android.geto.domain.platform.PackageManagerWrapper
 import com.android.geto.platform.drawable.AndroidDrawableWrapper
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
+
+private const val ICON_SIZE_DP = 56
 
 internal class DefaultLauncherAppsWrapper @Inject constructor(
     @param:Dispatcher(Default) private val defaultDispatcher: CoroutineDispatcher,
+    @param:ApplicationScope private val appScope: CoroutineScope,
     @param:ApplicationContext private val context: Context,
     private val androidDrawableWrapper: AndroidDrawableWrapper,
     private val packageManagerWrapper: PackageManagerWrapper,
@@ -53,47 +64,27 @@ internal class DefaultLauncherAppsWrapper @Inject constructor(
     private val launcherApps =
         context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
 
-    override fun getActivityListFlow(): Flow<List<LauncherAppsActivityInfo>> = callbackFlow {
-        suspend fun getActivityList() {
-            val activities =
-                launcherApps.getActivityList(null, myUserHandle()).map { launcherActivityInfo ->
-                    currentCoroutineContext().ensureActive()
+    /** Encoded icons, keyed by component + update time so app updates refresh them. */
+    private val iconCache = ConcurrentHashMap<String, ByteArray>()
 
-                    launcherActivityInfo.toLauncherAppsActivityInfo()
-                }
+    private val iconSizePx = (ICON_SIZE_DP * context.resources.displayMetrics.density).toInt()
 
-            trySend(activities)
-        }
-
-        getActivityList()
+    // Shared and replayed so reopening the apps screen shows the last list instantly.
+    private val activityListFlow = callbackFlow {
+        // Conflated: a burst of package events triggers one reload, not one per event.
+        val reload = Channel<Unit>(Channel.CONFLATED).apply { trySend(Unit) }
 
         val callback = object : LauncherApps.Callback() {
-
-            override fun onPackageAdded(
-                packageName: String?,
-                user: UserHandle?,
-            ) {
-                launch {
-                    getActivityList()
-                }
+            override fun onPackageAdded(packageName: String?, user: UserHandle?) {
+                reload.trySend(Unit)
             }
 
-            override fun onPackageRemoved(
-                packageName: String?,
-                user: UserHandle?,
-            ) {
-                launch {
-                    getActivityList()
-                }
+            override fun onPackageRemoved(packageName: String?, user: UserHandle?) {
+                reload.trySend(Unit)
             }
 
-            override fun onPackageChanged(
-                packageName: String?,
-                user: UserHandle?,
-            ) {
-                launch {
-                    getActivityList()
-                }
+            override fun onPackageChanged(packageName: String?, user: UserHandle?) {
+                reload.trySend(Unit)
             }
 
             override fun onPackagesAvailable(
@@ -101,9 +92,7 @@ internal class DefaultLauncherAppsWrapper @Inject constructor(
                 user: UserHandle?,
                 replacing: Boolean,
             ) {
-                launch {
-                    getActivityList()
-                }
+                reload.trySend(Unit)
             }
 
             override fun onPackagesUnavailable(
@@ -111,32 +100,66 @@ internal class DefaultLauncherAppsWrapper @Inject constructor(
                 user: UserHandle?,
                 replacing: Boolean,
             ) {
-                launch {
-                    getActivityList()
-                }
+                reload.trySend(Unit)
             }
         }
 
-        launcherApps.registerCallback(
-            callback,
-            Handler(Looper.getMainLooper()),
-        )
+        launcherApps.registerCallback(callback, Handler(Looper.getMainLooper()))
+
+        launch {
+            for (unit in reload) loadActivityList()
+        }
 
         awaitClose {
             launcherApps.unregisterCallback(callback)
         }
-    }.distinctUntilChanged().flowOn(defaultDispatcher)
+    }.distinctUntilChanged()
+        .flowOn(defaultDispatcher)
+        .shareIn(appScope, SharingStarted.WhileSubscribed(60_000), replay = 1)
 
-    private suspend fun LauncherActivityInfo.toLauncherAppsActivityInfo(): LauncherAppsActivityInfo = LauncherAppsActivityInfo(
-        componentName = componentName.flattenToString(),
-        packageName = applicationInfo.packageName,
-        activityIcon = androidDrawableWrapper.toByteArray(drawable = getIcon(0)),
-        activityLabel = label.toString(),
-        firstInstallTime = firstInstallTime,
-        lastUpdateTime = packageManagerWrapper.getLastInstallTime(packageName = applicationInfo.packageName),
-        isSystem = packageManagerWrapper.isSystem(flags = applicationInfo.flags),
+    override fun getActivityListFlow(): Flow<List<LauncherAppsActivityInfo>> = activityListFlow
 
-    )
+    /** Sends names first (icons from cache only), then the full list once missing icons are built in parallel. */
+    private suspend fun ProducerScope<List<LauncherAppsActivityInfo>>.loadActivityList() = coroutineScope {
+        val launcherActivityInfos = launcherApps.getActivityList(null, myUserHandle())
+
+        val apps = launcherActivityInfos.map { async { it.toLauncherAppsActivityInfo() } }.awaitAll()
+
+        send(apps)
+
+        if (apps.none { it.activityIcon == null }) return@coroutineScope
+
+        val withIcons = apps.zip(launcherActivityInfos).map { (app, launcherActivityInfo) ->
+            async {
+                if (app.activityIcon != null) return@async app
+
+                val icon = androidDrawableWrapper.toByteArray(
+                    drawable = launcherActivityInfo.getIcon(0),
+                    size = iconSizePx,
+                )
+                iconCache[iconKey(app)] = icon
+                app.copy(activityIcon = icon)
+            }
+        }.awaitAll()
+
+        send(withIcons)
+    }
+
+    private suspend fun LauncherActivityInfo.toLauncherAppsActivityInfo(): LauncherAppsActivityInfo {
+        val app = LauncherAppsActivityInfo(
+            componentName = componentName.flattenToString(),
+            packageName = applicationInfo.packageName,
+            activityIcon = null,
+            activityLabel = label.toString(),
+            firstInstallTime = firstInstallTime,
+            lastUpdateTime = packageManagerWrapper.getLastInstallTime(packageName = applicationInfo.packageName),
+            isSystem = packageManagerWrapper.isSystem(flags = applicationInfo.flags),
+        )
+
+        return app.copy(activityIcon = iconCache[iconKey(app)])
+    }
+
+    private fun iconKey(app: LauncherAppsActivityInfo) = "${app.componentName}@${app.lastUpdateTime}"
 
     override fun startMainActivity(componentName: String) {
         try {

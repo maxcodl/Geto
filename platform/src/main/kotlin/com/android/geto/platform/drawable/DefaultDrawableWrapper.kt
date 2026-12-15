@@ -30,10 +30,12 @@ import javax.inject.Inject
 internal class DefaultDrawableWrapper @Inject constructor(
     @param:Dispatcher(GetoDispatchers.Default) private val defaultDispatcher: CoroutineDispatcher,
 ) : AndroidDrawableWrapper {
-    override suspend fun toByteArray(drawable: Drawable): ByteArray = withContext(defaultDispatcher) {
+    override suspend fun toByteArray(drawable: Drawable, size: Int?): ByteArray = withContext(defaultDispatcher) {
         val stream = ByteArrayOutputStream()
 
-        drawable.toBitmap().compress(Bitmap.CompressFormat.PNG, 30, stream)
+        val bitmap = if (size == null) drawable.toBitmap() else drawable.toBitmap(size, size)
+
+        bitmap.compress(Bitmap.CompressFormat.PNG, 30, stream)
 
         stream.toByteArray()
     }
