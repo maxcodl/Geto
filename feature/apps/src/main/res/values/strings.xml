@@ -25,5 +25,8 @@
     <string name="ascending">Ascending</string>
     <string name="descending">Descending</string>
     <string name="show_system">Show System</string>
+    <string name="pin">Pin (apply settings automatically)</string>
+    <string name="unpin">Unpin</string>
+    <string name="app_settings">Settings</string>
     <string name="show_system_applications">Show system applications</string>
 </resources>

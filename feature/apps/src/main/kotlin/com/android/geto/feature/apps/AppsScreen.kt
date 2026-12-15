@@ -18,9 +18,23 @@
 package com.android.geto.feature.apps
 
 import androidx.annotation.VisibleForTesting
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import com.android.geto.ui.local.LocalLauncherApps
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -49,7 +63,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import com.android.geto.common.hasUsageAccess
+import com.android.geto.common.openUsageAccessSettings
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -79,6 +96,8 @@ internal fun AppsRoute(
 ) {
     val appListUiState by viewModel.appsUiState.collectAsStateWithLifecycle()
 
+    val launcherApps = LocalLauncherApps.current
+
     AppsScreen(
         modifier = modifier,
         appsUiState = appListUiState,
@@ -87,6 +106,10 @@ internal fun AppsRoute(
         onUpdateSortLauncherAppsActivityInfo = viewModel::updateSortLauncherAppsActivityInfo,
         onUpdateSortOrderLauncherAppsActivityInfo = viewModel::updateSortOrderLauncherAppsActivityInfo,
         onUpdateShowSystem = viewModel::updateShowSystem,
+        onUpdatePinned = viewModel::updatePinned,
+        onLaunchApp = { componentName ->
+            viewModel.launchApp(componentName, launcherApps::startMainActivity)
+        },
     )
 }
 
@@ -104,6 +127,8 @@ internal fun AppsScreen(
     onUpdateSortLauncherAppsActivityInfo: (SortLauncherAppsActivityInfo) -> Unit,
     onUpdateSortOrderLauncherAppsActivityInfo: (SortOrderLauncherAppsActivityInfo) -> Unit,
     onUpdateShowSystem: (Boolean) -> Unit,
+    onUpdatePinned: (componentName: String, pinned: Boolean) -> Unit = { _, _ -> },
+    onLaunchApp: (componentName: String) -> Unit = {},
 ) {
     Box(modifier = modifier.fillMaxSize()) {
         when (appsUiState) {
@@ -120,6 +145,8 @@ internal fun AppsScreen(
                     onUpdateSortLauncherAppsActivityInfo = onUpdateSortLauncherAppsActivityInfo,
                     onUpdateSortOrderLauncherAppsActivityInfo = onUpdateSortOrderLauncherAppsActivityInfo,
                     onUpdateShowSystem = onUpdateShowSystem,
+                    onUpdatePinned = onUpdatePinned,
+                    onLaunchApp = onLaunchApp,
                 )
             }
         }
@@ -139,7 +166,15 @@ private fun Success(
     onUpdateSortLauncherAppsActivityInfo: (SortLauncherAppsActivityInfo) -> Unit,
     onUpdateSortOrderLauncherAppsActivityInfo: (SortOrderLauncherAppsActivityInfo) -> Unit,
     onUpdateShowSystem: (Boolean) -> Unit,
+    onUpdatePinned: (componentName: String, pinned: Boolean) -> Unit,
+    onLaunchApp: (componentName: String) -> Unit,
 ) {
+    val context = LocalContext.current
+
+    val (pinnedApps, otherApps) = launcherAppsActivityInfoData.launcherAppsActivityInfos.partition {
+        it.componentName in launcherAppsActivityInfoData.userData.pinnedComponentNames
+    }
+
     val searchBarState = rememberSearchBarState()
 
     val textFieldState = rememberTextFieldState()
@@ -200,10 +235,29 @@ private fun Success(
             columns = GridCells.Adaptive(300.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            items(items = launcherAppsActivityInfoData.launcherAppsActivityInfos) { launcherAppsActivityInfo ->
+            if (pinnedApps.isNotEmpty()) {
+                item(key = "pinned", span = { GridItemSpan(maxLineSpan) }) {
+                    PinnedApps(
+                        apps = pinnedApps,
+                        onLaunchApp = onLaunchApp,
+                        onClickSettings = onClickApp,
+                        onUnpin = { onUpdatePinned(it, false) },
+                    )
+                }
+            }
+
+            items(
+                items = otherApps,
+                key = { it.componentName },
+            ) { launcherAppsActivityInfo ->
                 AppItem(
                     launcherAppsActivityInfo = launcherAppsActivityInfo,
                     onClickApp = onClickApp,
+                    onClickPin = {
+                        // Pinned apps trigger automatically, which needs usage access.
+                        if (!context.hasUsageAccess()) context.openUsageAccessSettings()
+                        onUpdatePinned(launcherAppsActivityInfo.componentName, true)
+                    },
                 )
             }
         }
@@ -232,6 +286,7 @@ private fun AppItem(
         componentName: String,
         activityLabel: String,
     ) -> Unit,
+    onClickPin: () -> Unit,
 ) {
     ListItem(
         modifier = modifier
@@ -258,5 +313,100 @@ private fun AppItem(
                 contentDescription = null,
             )
         },
+        trailingContent = {
+            IconButton(onClick = onClickPin) {
+                Icon(
+                    imageVector = GetoIcons.Unpinned,
+                    contentDescription = stringResource(R.string.pin),
+                )
+            }
+        },
     )
+}
+
+private const val PINNED_COLUMNS = 4
+
+/** Launcher-style grid: tap opens the app with its settings applied, long-press shows options. */
+@Composable
+private fun PinnedApps(
+    apps: List<LauncherAppsActivityInfo>,
+    onLaunchApp: (componentName: String) -> Unit,
+    onClickSettings: (componentName: String, activityLabel: String) -> Unit,
+    onUnpin: (componentName: String) -> Unit,
+) {
+    Column(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        apps.chunked(PINNED_COLUMNS).forEach { row ->
+            Row(modifier = Modifier.fillMaxWidth()) {
+                row.forEach { app ->
+                    PinnedApp(
+                        modifier = Modifier.weight(1f),
+                        app = app,
+                        onLaunchApp = onLaunchApp,
+                        onClickSettings = onClickSettings,
+                        onUnpin = onUnpin,
+                    )
+                }
+                // Keep icons in their columns when the last row isn't full.
+                repeat(PINNED_COLUMNS - row.size) { Spacer(modifier = Modifier.weight(1f)) }
+            }
+        }
+
+        HorizontalDivider()
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PinnedApp(
+    modifier: Modifier = Modifier,
+    app: LauncherAppsActivityInfo,
+    onLaunchApp: (componentName: String) -> Unit,
+    onClickSettings: (componentName: String, activityLabel: String) -> Unit,
+    onUnpin: (componentName: String) -> Unit,
+) {
+    var showMenu by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            AsyncImage(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .combinedClickable(
+                        onClick = { onLaunchApp(app.componentName) },
+                        onLongClick = { showMenu = true },
+                    ),
+                model = app.activityIcon,
+                contentDescription = app.activityLabel,
+            )
+
+            Text(
+                modifier = Modifier.padding(top = 4.dp),
+                text = app.activityLabel,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+            DropdownMenuItem(
+                text = { Text(text = stringResource(R.string.app_settings)) },
+                onClick = {
+                    showMenu = false
+                    onClickSettings(app.componentName, app.activityLabel)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(text = stringResource(R.string.unpin)) },
+                onClick = {
+                    showMenu = false
+                    onUnpin(app.componentName)
+                },
+            )
+        }
+    }
 }
