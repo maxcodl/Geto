@@ -36,4 +36,6 @@ interface UserDataRepository {
     suspend fun updateSortOrderLauncherAppsActivityInfo(sortOrderLauncherAppsActivityInfo: SortOrderLauncherAppsActivityInfo)
 
     suspend fun updateShowSystem(showSystem: Boolean)
+
+    suspend fun updatePinned(componentName: String, pinned: Boolean)
 }

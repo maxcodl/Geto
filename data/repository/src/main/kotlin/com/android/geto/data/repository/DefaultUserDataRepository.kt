@@ -52,4 +52,8 @@ class DefaultUserDataRepository @Inject constructor(
     override suspend fun updateShowSystem(showSystem: Boolean) {
         userPreferencesDataSource.updateShowSystem(showSystem = showSystem)
     }
+
+    override suspend fun updatePinned(componentName: String, pinned: Boolean) {
+        userPreferencesDataSource.updatePinned(componentName = componentName, pinned = pinned)
+    }
 }

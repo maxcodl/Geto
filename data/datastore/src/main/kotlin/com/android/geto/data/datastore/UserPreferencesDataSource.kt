@@ -41,7 +41,21 @@ class UserPreferencesDataSource @Inject constructor(private val userPreferences:
             sortLauncherAppsActivityInfo = it.sortLauncherAppsActivityInfo.asSortLauncherAppsActivityInfo(),
             sortOrderLauncherAppsActivityInfo = it.sortOrderLauncherAppsActivityInfo.asSortOrderLauncherAppsActivityInfo(),
             showSystem = it.showSystem,
+            pinnedComponentNames = it.pinnedComponentNamesList.toSet(),
         )
+    }
+
+    suspend fun updatePinned(componentName: String, pinned: Boolean) {
+        userPreferences.updateData {
+            val updated = it.pinnedComponentNamesList.toMutableSet().apply {
+                if (pinned) add(componentName) else remove(componentName)
+            }
+
+            it.copy {
+                pinnedComponentNames.clear()
+                pinnedComponentNames.addAll(updated)
+            }
+        }
     }
 
     suspend fun updateDynamicColor(dynamicTheme: Boolean) {

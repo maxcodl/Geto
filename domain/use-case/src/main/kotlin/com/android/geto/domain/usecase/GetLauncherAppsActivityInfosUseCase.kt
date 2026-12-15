@@ -64,11 +64,14 @@ class GetLauncherAppsActivityInfosUseCase @Inject constructor(
         }
 
         val sortedLauncherAppsActivityInfos = filteredLauncherAppsActivityInfos.sortedWith(
-            if (userData.sortOrderLauncherAppsActivityInfo == SortOrderLauncherAppsActivityInfo.Ascending) {
-                comparator
-            } else {
-                comparator.reversed()
-            },
+            compareByDescending<LauncherAppsActivityInfo> { it.componentName in userData.pinnedComponentNames }
+                .then(
+                    if (userData.sortOrderLauncherAppsActivityInfo == SortOrderLauncherAppsActivityInfo.Ascending) {
+                        comparator
+                    } else {
+                        comparator.reversed()
+                    },
+                ),
         )
 
         LauncherAppsActivityInfoData(
