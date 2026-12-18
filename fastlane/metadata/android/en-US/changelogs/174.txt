@@ -1,0 +1,4 @@
+- Show a dialog with the ADB command when WRITE_SECURE_SETTINGS is missing, instead of opening the app silently
+- Auto-trigger notification now says when the permission is missing
+- Disabled settings are no longer applied or reverted
+- README: full setup guide
