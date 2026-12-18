@@ -32,6 +32,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.android.geto.common.hasUsageAccess
+import com.android.geto.domain.model.AppSettingsResult
 import com.android.geto.domain.repository.UserDataRepository
 import com.android.geto.domain.usecase.ApplyAppSettingsUseCase
 import com.android.geto.domain.usecase.RevertAppSettingsUseCase
@@ -166,7 +167,10 @@ class AutoTriggerService : Service() {
         }
 
         if (target != null && applied == null) {
-            applyAppSettingsUseCase(target)
+            if (applyAppSettingsUseCase(target) == AppSettingsResult.NoPermission) {
+                updateNotification(getString(R.string.auto_trigger_no_permission))
+                return
+            }
             applied = target
             updateNotification(getString(R.string.auto_trigger_active, packageName))
         }

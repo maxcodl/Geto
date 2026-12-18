@@ -43,6 +43,9 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -98,6 +101,24 @@ internal fun AppsRoute(
 
     val launcherApps = LocalLauncherApps.current
 
+    var showNoPermission by remember { mutableStateOf(false) }
+
+    if (showNoPermission) {
+        AlertDialog(
+            onDismissRequest = { showNoPermission = false },
+            title = { Text("Permission needed") },
+            text = {
+                Column {
+                    Text("Run this once via ADB, then try again:")
+                    SelectionContainer {
+                        Text("adb shell pm grant com.android.geto android.permission.WRITE_SECURE_SETTINGS")
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showNoPermission = false }) { Text("Okay") } },
+        )
+    }
+
     AppsScreen(
         modifier = modifier,
         appsUiState = appListUiState,
@@ -108,7 +129,11 @@ internal fun AppsRoute(
         onUpdateShowSystem = viewModel::updateShowSystem,
         onUpdatePinned = viewModel::updatePinned,
         onLaunchApp = { componentName ->
-            viewModel.launchApp(componentName, launcherApps::startMainActivity)
+            viewModel.launchApp(
+                componentName,
+                launcherApps::startMainActivity,
+                onNoPermission = { showNoPermission = true },
+            )
         },
     )
 }

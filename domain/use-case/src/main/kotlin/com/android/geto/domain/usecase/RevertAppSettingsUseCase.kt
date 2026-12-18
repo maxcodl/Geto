@@ -40,7 +40,7 @@ class RevertAppSettingsUseCase @Inject constructor(
         if (appSettings.all { !it.enabled }) return@withContext AppSettingsResult.DisabledAppSettings
 
         try {
-            if (appSettings.all {
+            if (appSettings.filter { it.enabled }.all {
                     secureSettingsWrapper.canWriteSecureSettings(
                         settingType = it.settingType,
                         key = it.key,

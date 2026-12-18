@@ -28,6 +28,67 @@ with `android.permission.WRITE_SECURE_SETTINGS` in order for it to modify your S
 > [!IMPORTANT]  
 > Watch the tutorial on [YouTube](https://youtu.be/CJrJyHpVVRM?si=ACrEC0hcPed53RAj)
 
+# Setup
+
+## 1. Grant the permission (one time)
+
+Geto cannot change system settings until you grant it `WRITE_SECURE_SETTINGS`. Without it, every
+write fails and the target app still sees your Developer Options.
+
+1. On the phone, enable **Developer options** and turn on **USB debugging** (or **Wireless
+   debugging**).
+2. Connect it to a computer with [adb](https://developer.android.com/tools/releases/platform-tools).
+3. Run:
+
+   ```
+   adb shell pm grant com.android.geto android.permission.WRITE_SECURE_SETTINGS
+   ```
+
+4. Check it worked: `adb shell dumpsys package com.android.geto` should list
+   `android.permission.WRITE_SECURE_SETTINGS: granted=true`.
+
+The grant is permanent. It survives reboots, and it survives Geto turning USB and wireless
+debugging off. You only need to repeat it after uninstalling Geto or clearing its data. If you try
+to launch an app without the permission, Geto shows a dialog with this command.
+
+## 2. Add settings for an app
+
+1. Open the app in Geto and add the settings you want applied while it runs.
+2. For a banking app, use these keys, all of type **Global**, with launch value `0` and revert
+   value `1`:
+
+   | Key                         | Hides                |
+   |-----------------------------|----------------------|
+   | `development_settings_enabled` | Developer options |
+   | `adb_enabled`               | USB debugging        |
+   | `adb_wifi_enabled`          | Wireless debugging   |
+
+   Pinning an app with no saved settings adds these three for you.
+3. `accessibility_enabled` is a **Secure** key. Set its type to Secure, or it will do nothing.
+4. Untick a setting to skip it.
+
+## 3. Launch the app
+
+- **From Geto:** tap the app in Geto's list. Geto applies the settings first, then opens it.
+- **Automatically:** pin the app (tap the pin icon on its row in the list). A background service applies the
+  settings when the app comes to the front and restores the revert values when you leave. This
+  needs **Usage access** for Geto (Settings → Special app access → Usage access). The service
+  shows a notification while it runs.
+
+Opening the app from your launcher without pinning it does not apply anything.
+
+> [!NOTE]
+> While the settings are applied, adb is off, so a wireless or USB adb connection drops. That is
+> expected. The values return when you leave the app.
+
+## Troubleshooting
+
+- **The app still detects Developer options:** check that the permission is granted (step 1) and
+  that you launched from Geto or pinned the app.
+- **Settings did not come back:** open the app in Geto and leave it again, or turn them back on in
+  Settings. They stay changed if the app is unpinned or Geto is killed while the app is open.
+- **Pinned app does nothing:** check that Usage access is on and the service notification shows.
+
 # Screenshots
 
 <div style="width:100%; display:flex; justify-content:space-between;">

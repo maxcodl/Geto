@@ -23,6 +23,7 @@ import com.android.geto.domain.model.SortLauncherAppsActivityInfo
 import com.android.geto.domain.model.SortOrderLauncherAppsActivityInfo
 import com.android.geto.domain.model.AppSetting
 import com.android.geto.domain.model.SettingType
+import com.android.geto.domain.model.AppSettingsResult
 import com.android.geto.domain.repository.AppSettingsRepository
 import com.android.geto.domain.repository.UserDataRepository
 import com.android.geto.domain.usecase.ApplyAppSettingsUseCase
@@ -78,10 +79,13 @@ class AppsViewModel @Inject constructor(
     }
 
     /** Applies the app's settings first, then opens it — so they're in place before it starts. */
-    fun launchApp(componentName: String, startApp: (String) -> Unit) {
+    fun launchApp(componentName: String, startApp: (String) -> Unit, onNoPermission: () -> Unit) {
         viewModelScope.launch {
-            applyAppSettingsUseCase(componentName = componentName)
-            startApp(componentName)
+            if (applyAppSettingsUseCase(componentName = componentName) == AppSettingsResult.NoPermission) {
+                onNoPermission()
+            } else {
+                startApp(componentName)
+            }
         }
     }
 
